@@ -5,6 +5,8 @@
 #include <iostream>
 #include <string>
 
+#include "engine/hcSink.h"
+
 class hcDate;					/*!< \brief only computationTimeEstimate() names it, and only by reference	*/
 
 /*!	\brief how much status output to print; the Makefile sets it with -DVERBOSITY_LEVEL	*/
@@ -12,20 +14,19 @@ class hcDate;					/*!< \brief only computationTimeEstimate() names it, and only 
 #define VERBOSITY_LEVEL 0
 #endif
 
-/*!	\brief prints a status message to stdout when its level is within VERBOSITY_LEVEL	*/
+/*!	\brief reports a status message to the current sink when its level is within VERBOSITY_LEVEL; with no sink
+ * 		   installed that is stdout, as it always was (engine/hcSink.h)									*/
 #define PRINTMSG(level, msg) \
     do { \
         if ((level) <= VERBOSITY_LEVEL) { \
-        	std::string mess = genStreamMessage(__FILE__, __LINE__, msg); \
-            std::cout << mess; \
+        	hcSink::current().message((level), genStreamMessage(__FILE__, __LINE__, msg)); \
         } \
     } while (0)
 
-/*!	\brief prints an error message to stderr, always									*/
+/*!	\brief reports an error message to the current sink, always; with no sink installed that is stderr		*/
 #define PRINTERR(msg) \
     do { \
-       	std::string mess = genStreamMessage(__FILE__, __LINE__, msg); \
-        std::cerr << mess; \
+       	hcSink::current().error(genStreamMessage(__FILE__, __LINE__, msg)); \
     } while (0)
 
 using uint = unsigned int;	/*!< \brief the project's spelling of unsigned int						*/
@@ -38,8 +39,9 @@ using uint = unsigned int;	/*!< \brief the project's spelling of unsigned int			
  * 	thin wrappers over std::filesystem, the colour packing the shaders and images use, and
  * 	percentileDataStruct.
  *
- * 	It is a leaf header: nothing here needs another project header, and hcDate appears only as a
- * 	forward declaration because computationTimeEstimate() takes it by reference. That matters
+ * 	It is nearly a leaf header: the only project header it needs is engine/hcSink.h, itself a leaf, which
+ * 	the macros report through; hcDate appears only as a forward declaration because
+ * 	computationTimeEstimate() takes it by reference. That matters
  * 	because thirty files include this one — it used to drag engine/hcTime.h and
  * 	engine/math/hcVec.h in behind it, for the sake of the solar physics that now lives in
  * 	src/solarRotation.h, and the angle wrapping that now lives in engine/math/hcMath.h.
@@ -181,7 +183,8 @@ using percentiles = percentileDataStruct;	/*!< \brief shorthand for percentileDa
  */
 [[nodiscard]] uint char2RGBA8(unsigned char red, unsigned char green, unsigned char blue, unsigned char alpha);
 
-/*!	\brief writes an integer to stdout as eight hexadecimal digits
+/*!	\brief reports an integer as eight hexadecimal digits and a newline, as a level-0 message to the current
+ * 		   sink — stdout unless a sink is installed
  * 	\param	in				the number to print
  */
 void printHexCodedInt(uint in);

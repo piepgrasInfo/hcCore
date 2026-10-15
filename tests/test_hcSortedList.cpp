@@ -69,7 +69,10 @@ TEST(hcSortedList, FindAndRemoveByIdentity)
 	l.insertElement(d.v[0]); l.insertElement(d.v[1]); l.insertElement(d.v[2]);
 	EXPECT_EQ(l.numElements, 3u);
 	EXPECT_TRUE(l.hasElement(d.v[1]));
-	EXPECT_EQ(l.removeElement(d.v[1]), l.findElement(d.v[1]) < 0 ? -1 : l.findElement(d.v[1]));
+	// where it was, found before it is removed: the two arguments of one EXPECT_EQ are evaluated in an unspecified
+	// order, and Clang removed first
+	const int at = l.findElement(d.v[1]);
+	EXPECT_EQ(l.removeElement(d.v[1]), at);
 	EXPECT_FALSE(l.hasElement(d.v[1]));
 	EXPECT_EQ(l.numElements, 2u);
 	int stranger = 2;

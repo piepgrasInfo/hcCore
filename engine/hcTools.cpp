@@ -141,8 +141,10 @@ uint char2RGBA8(unsigned char red, unsigned char green, unsigned char blue, unsi
 
 void printHexCodedInt(uint in)
 {
-    const int mask = 0xF;
-    printf("%x%x%x%x%x%x%x%x\n", (in>>28)&mask, (in>>24)&mask, (in>>20)&mask, (in>>16)&mask, (in>>12)&mask, (in>>8)&mask, (in>>4)&mask, (in>>0)&mask);
+    // through the sink rather than printf, so a library caller cannot write to stdout behind its program's back
+    std::array<char, 10> text{};
+    std::snprintf(text.data(), text.size(), "%08x\n", in);
+    hcSink::current().message(0, text.data());
 }
 
 void RGBA82char(uint color, unsigned char &red, unsigned char &green, unsigned char &blue, unsigned char &alpha)
