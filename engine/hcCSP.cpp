@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
 #include <string>
 #include <utility>
 
@@ -116,6 +117,53 @@ bool hcCSP_variableNode::assign(uint value){
 void hcCSP_variableNode::unassign(){
 
     *this->assigned = false;
+}
+
+uint hcCSP_variableNode::getLeastConstrainingValue(){
+
+    const uint tempValue      = *assignedValue;
+    const bool tempAssigned   = *assigned;
+
+    uint best         = hcCSP_unassigned;
+    std::uint64_t mostLeft = 0;
+
+    for(uint j=0;j<initialDomain;++j)
+    {
+        if(!valuesAvailable[j] || !isAssignmentAllowed(j))
+            continue;
+
+        *assignedValue  = j;
+        *assigned       = true;
+
+        // the values every neighbouring constraint still allows its other unassigned variables
+        std::uint64_t left = 0;
+        for(uint i=0;i<=lastOccSlot;++i)
+        {
+            if(!occupied[i])
+                continue;
+            const hcCSP_constraintNode &constraint = *(static_cast<hcCSP_constraintNode*>(elements[i]));
+            for(uint q=0;q<constraint.arity;++q)
+            {
+                const hcCSP_variableNode &other = *constraint.variables[q];
+                if(&other == this || *other.assigned)
+                    continue;
+                for(uint y=0;y<other.initialDomain;++y)
+                    if(other.valuesAvailable[y] && constraint.allowsValue(q, y))
+                        ++left;
+            }
+        }
+
+        *assignedValue  = tempValue;
+        *assigned       = tempAssigned;
+
+        if(best == hcCSP_unassigned || left > mostLeft)
+        {
+            best        = j;
+            mostLeft    = left;
+        }
+    }
+
+    return best;
 }
 
 void hcCSP_variableNode::dump() const{
@@ -247,24 +295,24 @@ bool hcCSP_constraintNode::consistencyCheck(std::span<const uint> values) const{
 
 bool hcCSP_constraintNode::consistencyCheck() const{
 
+    return allows(currentValues());
+}
+
+bool hcCSP_constraintNode::allows(std::span<const uint> values) const{
 
     for(uint i=0;i<=relation.lastOccSlot;++i)
     {
         if(relation.occupied[i])
-        {            
-            hcCSP_allowedCombination &combo = relation[i];            
+        {
+            hcCSP_allowedCombination &combo = relation[i];
 
             bool breaker = false;
             for(uint j=0;j<arity;++j)
             {
-                const hcCSP_variableNode &var = *variables[j];
-                if(*var.assigned)
+                if(values[j] != hcCSP_unassigned && values[j] != combo.values[j])
                 {
-                    if(*var.assignedValue != combo.values[j])
-                    {
-                        breaker = true;
-                        break;
-                    }
+                    breaker = true;
+                    break;
                 }
             }
             if(!breaker)
@@ -273,6 +321,109 @@ bool hcCSP_constraintNode::consistencyCheck() const{
     }
 
     return false;
+}
+
+bool hcCSP_constraintNode::allowsValue(uint position, uint value) const{
+
+    std::vector<uint> values = currentValues();
+    values[position] = value;
+    return allows(values);
+}
+
+bool hcCSP_constraintNode::forwardCheck(uint position, uint /*value*/, hcCSP_propagator &propagator) const{
+
+    for(uint q=0;q<arity;++q)
+    {
+        if(q == position || propagator.isAssigned(q))
+            continue;
+        for(uint y=0;y<variables[q]->initialDomain;++y)
+            if(propagator.isAvailable(q, y) && !allowsValue(q, y) && !propagator.remove(q, y))
+                return false;
+    }
+    return true;
+}
+
+void hcCSP_constraintNode::assigned(uint /*position*/, uint /*value*/){}
+
+void hcCSP_constraintNode::unassigned(uint /*position*/, uint /*value*/){}
+
+uint hcCSP_constraintNode::positionOf(const hcCSP_variableNode *variable) const{
+
+    for(uint j=0;j<arity;++j)
+        if(variables[j] == variable)
+            return j;
+    return hcCSP_unassigned;
+}
+
+std::vector<uint> hcCSP_constraintNode::currentValues() const{
+
+    std::vector<uint> values(arity, hcCSP_unassigned);
+    for(uint j=0;j<arity;++j)
+    {
+        const hcCSP_variableNode &var = *variables[j];
+        if(*var.assigned)
+            values[j] = *var.assignedValue;
+    }
+    return values;
+}
+
+bool hcCSP_constraintNode::supported(std::vector<uint> &values, uint position) const{
+
+    if(!allows(values))
+        return false;
+    if(position == arity)
+        return true;
+    if(values[position] != hcCSP_unassigned)
+        return supported(values, position + 1);
+
+    const hcCSP_variableNode &var = *variables[position];
+    for(uint y=0;y<var.initialDomain;++y)
+    {
+        if(!var.valuesAvailable[y])
+            continue;
+        values[position] = y;
+        if(supported(values, position + 1))
+        {
+            values[position] = hcCSP_unassigned;
+            return true;
+        }
+    }
+    values[position] = hcCSP_unassigned;
+    return false;
+}
+
+bool hcCSP_constraintNode::enforceGeneralizedArcConsistency(){
+
+    std::vector<uint> values = currentValues();
+    for(uint j=0;j<arity;++j)
+    {
+        hcCSP_variableNode &var = *variables[j];
+        if(*var.assigned)
+            continue;
+        for(uint y=0;y<var.initialDomain;++y)
+        {
+            if(!var.valuesAvailable[y])
+                continue;
+            values[j] = y;
+            const bool ok = supported(values, 0);
+            values[j] = hcCSP_unassigned;
+            if(ok)
+                continue;
+            var.valuesAvailable[y] = false;
+            var.domainChanged = true;
+            if(var.numValuesInDomain > 0)
+                --var.numValuesInDomain;
+            bool any = false;
+            for(uint z=0;z<var.initialDomain && !any;++z)
+                any = var.valuesAvailable[z];
+            if(!any)
+            {
+                PRINTMSG(3, "no value left for variable " + var.name);
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 bool hcCSP_constraintNode::enforceArcConsistencyFrom(hcCSP_variableNode *fromNode){
@@ -494,55 +645,319 @@ void hcCSP_graph::initialize(){
     assignments.init(1024);
     auto initialAssignment = std::make_unique<hcCSP_assignment>(variables);
     assignments.appendElement(*initialAssignment.release());		// the hcSetStorage owns it from here
+
+    // the unary constraints narrow their variable's domain once, before any search
+    for(uint i=0;i<=constraints.lastOccSlot;++i)
+    {
+        if(!constraints.occupied[i] || constraints[i].arity != 1 || !constraints[i].initialized)
+            continue;
+        hcCSP_constraintNode &unary = constraints[i];
+        hcCSP_variableNode &var = *unary.variables[0];
+        for(uint y=0;y<var.initialDomain;++y)
+        {
+            const uint value[1] = {y};
+            if(var.valuesAvailable[y] && !unary.allows(value))
+                var.valuesAvailable[y] = false;
+        }
+    }
     initialized = true;
 }
 
 bool hcCSP_graph::solve(){
 
-    initialize();
-    return(recursiveBacktracking(0));
-
+    return solve(hcCSP_searchOptions{}).found;
 }
 
-bool hcCSP_graph::recursiveBacktracking(uint assPtr){
+namespace {
 
-    if (assignments[assPtr].isComplete())
+/*!	\brief one search over a graph's working assignment: the trail, the domain sizes, the limits	*/
+class searcher{
+public:
+
+    searcher(hcCSP_graph &graph, const hcCSP_searchOptions &options);
+
+    /*!	\brief the search; the result is filled in	*/
+    void run();
+
+    hcCSP_searchResult result;      /*!< \brief how it went	*/
+
+private:
+
+    /*!	\brief the constraint's variables by position, as the search's indices	*/
+    class propagator final : public hcCSP_propagator{
+    public:
+
+        propagator(searcher &search, const std::vector<uint> &indices) : search(&search), indices(&indices) {}
+
+        [[nodiscard]] bool isAssigned(uint position) const override { return search->work->assigned[(*indices)[position]]; }
+        [[nodiscard]] uint value(uint position) const override { return search->work->assignedValues[(*indices)[position]]; }
+        [[nodiscard]] bool isAvailable(uint position, uint value) const override
+        {
+            return search->isAvailable((*indices)[position], value);
+        }
+        [[nodiscard]] uint domainSize(uint position) const override { return search->sizes[(*indices)[position]]; }
+        bool remove(uint position, uint value) override { return search->remove((*indices)[position], value); }
+
+    private:
+
+        searcher *search;                       /*!< \brief not owned	*/
+        const std::vector<uint> *indices;       /*!< \brief not owned	*/
+    };
+
+    struct trailEntry{
+        bool assignment;    /*!< \brief an assignment (else a removed value)	*/
+        uint variable;      /*!< \brief the search's index				*/
+        uint value;         /*!< \brief the value						*/
+    };
+
+    struct incidence{
+        uint constraint;    /*!< \brief the constraint's index	*/
+        uint position;      /*!< \brief the variable's position in it	*/
+    };
+
+    [[nodiscard]] bool isAvailable(uint var, uint value) const { return work->domains[work->offsets[var] + value]; }
+    bool remove(uint var, uint value);
+    [[nodiscard]] int pick() const;
+    [[nodiscard]] bool limited();
+    bool descend();
+    void assign(uint var, uint value);
+    [[nodiscard]] bool propagate(uint var, uint value);
+    void undo(std::size_t mark);
+    void keep(double cost);
+
+    hcCSP_graph *graph;                                 /*!< \brief not owned						*/
+    const hcCSP_searchOptions *options;                 /*!< \brief not owned						*/
+    hcCSP_assignment *work = nullptr;                   /*!< \brief the working assignment			*/
+    std::vector<hcCSP_constraintNode *> constraints;    /*!< \brief in the constraint set's order	*/
+    std::vector<std::vector<uint>> indicesOf;           /*!< \brief per constraint, its variables' indices	*/
+    std::vector<std::vector<incidence>> incident;       /*!< \brief per variable, its constraints		*/
+    std::vector<uint> sizes;                            /*!< \brief per variable, its domain's size	*/
+    std::vector<uint> degree;                           /*!< \brief per variable, its constraints' count	*/
+    std::vector<trailEntry> trail;                      /*!< \brief the changes since the start		*/
+    double bound;                                       /*!< \brief solutions must cost less			*/
+    bool stop = false;                                  /*!< \brief a solution or a limit ended it	*/
+};
+
+searcher::searcher(hcCSP_graph &g, const hcCSP_searchOptions &o) :
+    graph(&g),
+    options(&o),
+    bound(o.bound)
+{
+    work = &graph->assignments[0];
+    const uint n = work->numVariables;
+
+    std::map<const hcCSP_variableNode *, uint> index;
+    for(uint v=0;v<n;++v)
+        index.emplace(work->variables[v], v);
+
+    incident.resize(n);
+    for(uint i=0;i<=graph->constraints.lastOccSlot;++i)
     {
-        PRINTMSG(3, "solution found at depth " + to_string(assPtr));
-        solution = std::make_unique<hcCSP_assignment>(assignments[assPtr]);
-        return true;
+        if(!graph->constraints.occupied[i])
+            continue;
+        hcCSP_constraintNode &c = graph->constraints[i];
+        const auto ci = static_cast<uint>(constraints.size());
+        constraints.push_back(&c);
+        std::vector<uint> indices;
+        for(uint j=0;j<c.arity;++j)
+        {
+            const auto found = index.find(c.variables[j]);
+            const uint v = found == index.end() ? hcCSP_unassigned : found->second;
+            indices.push_back(v);
+            if(v != hcCSP_unassigned)
+                incident[v].push_back({.constraint = ci, .position = j});
+        }
+        indicesOf.push_back(std::move(indices));
     }
 
-    // chronological backtracking: the first unassigned variable, its values in order, no propagation
+    sizes.assign(n, 0);
+    degree.assign(n, 0);
+    for(uint v=0;v<n;++v)
+    {
+        for(uint y=0;y<work->variables[v]->initialDomain;++y)
+            if(isAvailable(v, y))
+                ++sizes[v];
+        degree[v] = static_cast<uint>(incident[v].size());
+    }
+}
 
-    for(uint i=0;i<=variables.lastOccSlot;++i)
-        if(variables.occupied[i])
-            if(!*variables[i].assigned)
-            {                
-                hcCSP_variableNode &var = variables[i];
-                for(uint j=0;j<var.initialDomain;++j)
-                {
-                    if(var.valuesAvailable[j])
-                    {
-                        if(var.isAssignmentAllowed(j))
-                        {
-                            auto newAssignment = std::make_unique<hcCSP_assignment>(assignments[assPtr]);
-                            newAssignment->linkNodes();
-                            assignments.appendElement(*newAssignment.release());
-                            var.assign(j);
-                            PRINTMSG(3, "depth " + to_string(assPtr) + ": " + var.name + " = " + to_string(j));
-                            const bool result = recursiveBacktracking(assPtr + 1);
-                            if(result)
-                                return true;
-                            PRINTMSG(3, "depth " + to_string(assPtr) + ": " + var.name + " = " + to_string(j) + " fails, backtracking");
-                            assignments[assPtr].linkNodes();
-                            assignments.removeElement(assignments[assPtr+1]);
-                        }
-                    }
-                }
-                return false;
-            }    
+bool searcher::remove(uint var, uint value)
+{
+    if(isAvailable(var, value))
+    {
+        work->domains[work->offsets[var] + value] = false;
+        --sizes[var];
+        trail.push_back({.assignment = false, .variable = var, .value = value});
+        if(options->onRemove)
+            options->onRemove(var, value);
+    }
+    return sizes[var] > 0;
+}
+
+int searcher::pick() const
+{
+    int best = -1;
+    for(uint v=0;v<work->numVariables;++v)
+    {
+        if(work->assigned[v])
+            continue;
+        if(options->order == hcCSP_searchOptions::variableOrder::chronological)
+            return static_cast<int>(v);
+        if(best < 0)
+        {
+            best = static_cast<int>(v);
+            continue;
+        }
+        const auto b = static_cast<uint>(best);
+        if(sizes[v] < sizes[b] || (sizes[v] == sizes[b] && degree[v] > degree[b]))
+            best = static_cast<int>(v);
+    }
+    return best;
+}
+
+bool searcher::limited()
+{
+    if(options->nodeLimit != 0 && result.nodes >= options->nodeLimit)
+    {
+        result.nodeLimitReached = true;
+        return true;
+    }
+    if(options->deadline && options->checkEvery != 0 && result.nodes % options->checkEvery == 0
+       && std::chrono::steady_clock::now() >= *options->deadline)
+    {
+        result.deadlineReached = true;
+        return true;
+    }
     return false;
+}
+
+void searcher::assign(uint var, uint value)
+{
+    work->assigned[var] = true;
+    work->assignedValues[var] = value;
+    trail.push_back({.assignment = true, .variable = var, .value = value});
+    if(options->onAssign)
+        options->onAssign(var, value);
+    for(const incidence &in : incident[var])
+        constraints[in.constraint]->assigned(in.position, value);
+}
+
+bool searcher::propagate(uint var, uint value)
+{
+    for(const incidence &in : incident[var])
+    {
+        propagator view(*this, indicesOf[in.constraint]);
+        if(!constraints[in.constraint]->forwardCheck(in.position, value, view))
+            return false;
+    }
+    return true;
+}
+
+void searcher::undo(std::size_t mark)
+{
+    while(trail.size() > mark)
+    {
+        const trailEntry entry = trail.back();
+        trail.pop_back();
+        if(entry.assignment)
+        {
+            const auto &in = incident[entry.variable];
+            for(auto it = in.rbegin(); it != in.rend(); ++it)
+                constraints[it->constraint]->unassigned(it->position, entry.value);
+            if(options->onUnassign)
+                options->onUnassign(entry.variable, entry.value);
+            work->assigned[entry.variable] = false;
+        }
+        else
+        {
+            work->domains[work->offsets[entry.variable] + entry.value] = true;
+            ++sizes[entry.variable];
+            if(options->onRestore)
+                options->onRestore(entry.variable, entry.value);
+        }
+    }
+}
+
+void searcher::keep(double cost)
+{
+    graph->solution = std::make_unique<hcCSP_assignment>(*work);
+    result.found = true;
+    result.cost = cost;
+    ++result.solutions;
+    if(options->onSolution)
+        options->onSolution(*graph->solution, cost);
+}
+
+bool searcher::descend()
+{
+    const int picked = pick();
+    if(picked < 0)
+    {
+        PRINTMSG(3, "solution found after " + to_string(result.nodes) + " nodes");
+        if(!options->cost)
+        {
+            keep(0.0);
+            return true;            // the first solution ends the search; the variables stay linked to it
+        }
+        const double c = options->cost();
+        if(c < bound)
+        {
+            bound = c;
+            keep(c);
+        }
+        return false;
+    }
+
+    const auto var = static_cast<uint>(picked);
+    hcCSP_variableNode &node = *work->variables[var];
+    std::vector<uint> values;
+    for(uint y=0;y<node.initialDomain;++y)
+        if(isAvailable(var, y))
+            values.push_back(y);
+    if(options->valueOrder)
+        options->valueOrder(node, values);
+
+    for(const uint y : values)
+    {
+        // without forward checking the assigned neighbours are asked now, as v1.1.0 did
+        if(!options->forwardChecking && !node.isAssignmentAllowed(y))
+            continue;
+        if(limited())
+        {
+            stop = true;
+            return true;
+        }
+        ++result.nodes;
+        const std::size_t mark = trail.size();
+        assign(var, y);
+        PRINTMSG(3, "depth " + to_string(trail.size()) + ": " + node.name + " = " + to_string(y));
+        bool open = !options->forwardChecking || propagate(var, y);
+        if(open && options->cost && options->lowerBound && !(options->lowerBound() < bound))
+            open = false;
+        if(open && descend())
+            return true;
+        undo(mark);
+    }
+    return false;
+}
+
+void searcher::run()
+{
+    const bool firstSolution = descend() && !stop;
+    result.complete = !stop && !firstSolution;
+    // the variables stay linked to a first solution; anything else ends with nothing assigned
+    if(!firstSolution)
+        undo(0);
+}
+
+}	// namespace
+
+hcCSP_searchResult hcCSP_graph::solve(const hcCSP_searchOptions &options){
+
+    initialize();
+    searcher search(*this, options);
+    search.run();
+    return search.result;
 }
 
 void hcCSP_graph::dump() const{

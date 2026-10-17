@@ -10,6 +10,15 @@ the `PRINTMSG`/`PRINTERR` macros write through (`engine/hcSink.h`). C++20, the s
 embeds hcCore (a service, a test) installs its own `hcSink` — `hcScopedSink` for a scope, `hcNullSink` for silence —
 and nothing else in hcCore writes to the streams except the `dump()` debugging printers.
 
+**The CSP search is set by `hcCSP_searchOptions`** (v1.2.0). Its defaults are the plain chronological backtracking
+of before — the first unassigned variable, its values in order, the first solution — so existing problems search as
+they did. The options switch on minimum remaining values with a degree tie-break, a value-ordering callback,
+forward checking, a cost with branch and bound (a bound and a lower-bound hook), node and time limits, and callbacks
+for each assignment, undo and kept solution; `solve(options)` returns an `hcCSP_searchResult`. Constraints are
+extensional (a `relation`) or intensional (override `allows()`, and for speed `forwardCheck()` and the
+`assigned()`/`unassigned()` hooks); one of arity 1 narrows its variable's domain. The search works on one assignment
+with a trail it undoes on backtracking, and decides only from the variables' and values' order.
+
 The paths are hyperpac's (`engine/...`), so code that includes `"engine/hcTools.h"` builds against hcCore
 unchanged, with `-I` pointing at it.
 

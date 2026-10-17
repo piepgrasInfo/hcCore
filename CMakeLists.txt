@@ -7,7 +7,7 @@
 # ("engine/hcTools.h"), as with the Makefile's -I.
 
 cmake_minimum_required(VERSION 3.28)
-project(hcCore VERSION 1.1.0 LANGUAGES CXX)
+project(hcCore VERSION 1.2.0 LANGUAGES CXX)
 
 option(HCCORE_TESTS "build hcCore's tests and register them with ctest" ON)
 
