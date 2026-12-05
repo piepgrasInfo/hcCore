@@ -7,6 +7,7 @@
 
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include "engine/math/hcGraph.h"
 
@@ -104,6 +105,23 @@ TEST(hcGraph, AWeightedGraphOwnsItsNodes)
 	g.appendElement(*a);
 	g.appendElement(*b);
 	EXPECT_EQ(g.numOccupiedSlots, 2u);
+}
+
+TEST(hcGraph, AVectorOfWeightedNodesGrows)
+{
+	// a growing std::vector moves its elements and destroys what it moved from. A moved-from node - an
+	// hcSetStorage - kept its counters, and its destructor walked slots that had gone: the second emplace_back crashed
+	std::vector<hcGraphNode_YdirYweight> nodes;
+	for (int i = 0; i < 5; ++i)
+		nodes.emplace_back(4);
+	hcGraphNode_YdirYweight other(2);
+	nodes[0].setNeighbor(&other, 1.0f, 1, false);
+	for (int i = 0; i < 4; ++i)
+		nodes.emplace_back(4);					// the edge moves with its node
+	ASSERT_EQ(nodes.size(), 9u);
+	ASSERT_EQ(nodes[0].numNeighbors(), 1u);
+	EXPECT_EQ(nodes[0][0].neighbor, &other);
+	EXPECT_EQ(nodes[8].numNeighbors(), 0u);
 }
 
 //____undirected, unweighted______________________________________________________________
@@ -209,6 +227,24 @@ TEST(hcGraph, CountsOnAConstNode)
 	EXPECT_EQ(c.getNumOutgoingEdges(), 1u);
 	EXPECT_EQ(c.getNumIncomingEdges(), 0u);
 	EXPECT_EQ(c.numNeighbors(), 1u);
+}
+
+TEST(hcGraph, AWeightedNodeWithoutSlotsHasNoEdges)
+{
+	// the three counters asked for slot 0's flag before they looked at the capacity: out of bounds for a node
+	// built with no slots, or cleared
+	const hcGraphNode_YdirYweight none(0);
+	EXPECT_EQ(none.getNumOutgoingEdges(), 0u);
+	EXPECT_EQ(none.getNumIncomingEdges(), 0u);
+	EXPECT_EQ(none.getNumOmnidirectionalEdges(), 0u);
+
+	hcGraphNode_YdirYweight cleared(2), other(2);
+	cleared.setNeighbor(&other, 1.0f, 0, false);
+	cleared.clear();
+	ASSERT_EQ(cleared.numMaxSlots, 0u);
+	EXPECT_EQ(cleared.getNumOutgoingEdges(), 0u);
+	EXPECT_EQ(cleared.getNumIncomingEdges(), 0u);
+	EXPECT_EQ(cleared.getNumOmnidirectionalEdges(), 0u);
 }
 
 TEST(hcGraph, AssigningAPlainNodeCopiesTheNameAsItIs)

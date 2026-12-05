@@ -47,7 +47,7 @@ uint hcGraphNode_YdirYweight::getNumIncomingEdges() const{
 
     uint result = 0;
 
-    for(uint i=0;i<=lastOccSlot;++i)
+    for(uint i=0;i<numMaxSlots && i<=lastOccSlot;++i)
         if(occupied[i])
             if(elements[i]->edgeDir <= 0)
                 ++result;
@@ -59,7 +59,7 @@ uint hcGraphNode_YdirYweight::getNumOutgoingEdges() const{
 
     uint result = 0;
 
-    for(uint i=0;i<=lastOccSlot;++i)
+    for(uint i=0;i<numMaxSlots && i<=lastOccSlot;++i)
         if(occupied[i])
             if(elements[i]->edgeDir >= 0)
                 ++result;
@@ -71,7 +71,7 @@ uint hcGraphNode_YdirYweight::getNumOmnidirectionalEdges() const{
 
     uint result = 0;
 
-    for(uint i=0;i<=lastOccSlot;++i)
+    for(uint i=0;i<numMaxSlots && i<=lastOccSlot;++i)
         if(occupied[i])
             if(elements[i]->edgeDir == 0)
                 ++result;

@@ -107,6 +107,13 @@ TEST(hcTools, NumTabEntriesCountsFields)
 	EXPECT_EQ(numTabEntries("a\tb\tc\td", "\t"), 4u);
 }
 
+TEST(hcTools, NumTabEntriesOfAnEmptyLineOrDividerIsZero)
+{
+	// strParser() answers "" for both, never the "\n" numTabEntries() waited for: it did not return
+	EXPECT_EQ(numTabEntries("", " "), 0u);
+	EXPECT_EQ(numTabEntries("a b", ""), 0u);
+}
+
 TEST(hcTools, ToStrFormatsLikeAStream)
 {
 	EXPECT_EQ(toStr(3.5), "3.5");
@@ -312,4 +319,20 @@ TEST(hcTools, IsBitSetRefusesABitThatDoesNotExist)
 	// it warned about the "float range" and then shifted anyway, which is undefined for k >= 32
 	EXPECT_FALSE(isBitSet(0xFFFFFFFFu, 32));
 	EXPECT_FALSE(isBitSet(0xFFFFFFFFu, 99));
+}
+
+//------------------------------------------------------------------------------------------------------------
+// byte order
+
+TEST(hcTools, ByteOrderHelpersWithTheTopBitSet)
+{
+	// the multipliers were int literals: 0x01000000 times a top byte of 0x80 or more does not fit an int, which
+	// is undefined behaviour (make check-asan stops there)
+	unsigned char lowFirst[4]  = {0x11, 0x22, 0x33, 0xFF};
+	unsigned char highFirst[4] = {0x80, 0x22, 0x33, 0x44};
+	EXPECT_EQ(getIntLE(lowFirst), 0xFF332211u);
+	EXPECT_EQ(getInt(highFirst), 0x80223344u);
+	EXPECT_EQ(getInt(lowFirst, 0), 0xFF332211u);      // zero: little-endian
+	EXPECT_EQ(getInt(highFirst, 1), 0x80223344u);     // non-zero: big-endian
+	EXPECT_EQ(changeEndian(0x80223344u), 0x44332280u);
 }

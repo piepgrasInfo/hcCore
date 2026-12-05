@@ -387,8 +387,9 @@ struct hcCSP_searchResult{
  *
  * 	**Ownership.** The graph owns every node appended to it (hcGraph_NdirNweight is an hcSetStorage):
  * 	append heap-allocated nodes, and do not delete them. \c constraints and \c variables are non-owning views
- * 	by kind. It cannot be copied — it would have to copy its nodes as what they are — nor moved: a moved-from
- * 	hcSetStorage keeps its counters and crashes when destroyed (refactor/BUGS.md, found here).
+ * 	by kind. It cannot be copied - it would have to copy its nodes as what they are - nor moved: the moves were
+ * 	deleted when a moved-from hcSetStorage still kept its counters and crashed when destroyed (refactor/BUGS.md,
+ * 	found here), and nothing has needed them since.
  *
  * 	**The search** works on the one assignment in \c assignments, to which the variables are linked; a trail of
  * 	its changes is undone as it backtracks (the per-depth copies of v1.1.0 are gone). After solve() the variables
@@ -418,7 +419,10 @@ public:
      */
     void appendConstraint(hcCSP_constraintNode &constraint);
 
-    /*!	\brief removes a constraint and deletes it
+    /*!	\brief removes a constraint and deletes it; its variables forget it first
+     *
+     * 	The \c solution of an earlier solve() stays as it was found, with the constraint, until the next solve() or
+     * 	initialize() discards it.
      * 	\param	constraint	one appended before
      */
     void removeConstraint(hcCSP_constraintNode &constraint);
@@ -428,7 +432,12 @@ public:
      */
     void appendVariable(hcCSP_variableNode &variable);
 
-    /*!	\brief removes a variable and deletes it
+    /*!	\brief removes a variable and deletes it, and before it every constraint of the problem that holds it or
+     * 		   that it holds as a neighbour: a constraint without one of its variables means nothing
+     *
+     * 	The variable leaves the working assignment as well; the others stay linked to it. The \c solution of an
+     * 	earlier solve() still lists the removed variable, by an address that must not be followed, until the next
+     * 	solve() or initialize() discards it.
      * 	\param	variable	one appended before
      */
     void removeVariable(hcCSP_variableNode &variable);
@@ -454,7 +463,8 @@ public:
      *
      * 	Without a cost it stops at the first solution and the variables stay linked to it. With one it keeps the
      * 	cheapest, and the working assignment is back to nothing assigned when it ends; so it is after a limit.
-     * 	The constraints must be initialised.
+     * 	The constraints must be initialised: one that is not is reported by name and nothing is searched - the
+     * 	result says neither found nor complete.
      * 	\param	options	the search's settings
      * 	\return how it ended; \c solution holds the kept solution
      */

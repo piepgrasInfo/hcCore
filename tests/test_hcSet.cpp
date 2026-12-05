@@ -14,6 +14,7 @@
 #include <array>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 #include "engine/hcSet.h"
 
@@ -217,6 +218,88 @@ TEST(hcSetStorage, ExtractHandsOwnershipBack)
 	delete p;                                         // ours again
 	std::string stranger = "never added";
 	EXPECT_FALSE(s.extractElement(stranger));
+}
+
+// ---- moving --------------------------------------------------------------------
+
+TEST(hcSet, AMovedFromSetIsEmpty)
+{
+	// the defaulted moves took the slot arrays but copied the counters: the moved-from set said it had slots,
+	// and its next append wrote into an array that had gone
+	Ints d;
+	hcSet<int> from(2);
+	from.appendElement(d.v[0]);
+	hcSet<int> to(std::move(from));
+	ASSERT_EQ(to.numOccupiedSlots, 1u);
+	EXPECT_EQ(&to[0], &d.v[0]);
+	ASSERT_EQ(from.numMaxSlots, 0u)                   << "left empty, as documented";
+	EXPECT_EQ(from.numOccupiedSlots, 0u);
+	EXPECT_TRUE(from.elements.empty());
+	EXPECT_EQ(from.appendElement(d.v[1]), 0);         // usable again
+	EXPECT_EQ(from[0], 10);
+
+	hcSet<int> assigned(8);
+	assigned = std::move(to);
+	EXPECT_EQ(assigned.numMaxSlots, 2u);
+	EXPECT_EQ(&assigned[0], &d.v[0]);
+	ASSERT_EQ(to.numMaxSlots, 0u);
+	EXPECT_EQ(to.numOccupiedSlots, 0u);
+}
+
+TEST(hcSetStorage, AMovedFromStorageIsEmpty)
+{
+	// its destructor walked the slots its counters still claimed, in an array that had moved away
+	hcSetStorage<std::string> from(2);
+	from.appendElement(*new std::string("one"));
+	hcSetStorage<std::string> to(std::move(from));
+	ASSERT_EQ(to.numOccupiedSlots, 1u);
+	EXPECT_EQ(to[0], "one");
+	EXPECT_EQ(from.numMaxSlots, 0u);
+	EXPECT_EQ(from.numOccupiedSlots, 0u);
+	from.appendElement(*new std::string("two"));      // usable again, and owning what it is given
+	EXPECT_EQ(from[0], "two");
+}
+
+TEST(hcSetStorage, MoveAssignmentDestroysWhatTheSetHeld)
+{
+	hcSetStorage<std::string> to(2), from(2);
+	// what the target held is destroyed by the move - LeakSanitizer verifies that, under make check-asan
+	to.appendElement(*new std::string("old"));
+	from.appendElement(*new std::string("new"));
+	to = std::move(from);
+	ASSERT_EQ(to.numOccupiedSlots, 1u);
+	EXPECT_EQ(to[0], "new");
+	EXPECT_EQ(from.numMaxSlots, 0u);
+	EXPECT_EQ(from.numOccupiedSlots, 0u);
+}
+
+TEST(hcDualSet, AMovedFromSetIsEmpty)
+{
+	Ints d;
+	std::string name = "zero";
+	hcDualSet<int, std::string> from(4);
+	from.appendElement(d.v[0], name);
+	hcDualSet<int, std::string> to(std::move(from));
+	EXPECT_EQ(to.getOtherObject(d.v[0]), &name);
+	EXPECT_EQ(from.numMaxSlots, 0u);
+	EXPECT_EQ(from.getOtherObject(d.v[0]), nullptr);
+}
+
+TEST(hcDualSet, ASetMovedOntoItselfKeepsItsPairs)
+{
+	// hcSet's move assignment leaves a set that is moved onto itself as it is. The defaulted one of hcDualSet then
+	// went on to move the partners onto themselves: the set kept its slots and had no partners for them
+	Ints d;
+	std::string zero = "zero", one = "one";
+	hcDualSet<int, std::string> set(2);
+	set.appendElement(d.v[0], zero);
+	hcDualSet<int, std::string> &same = set;
+	set = std::move(same);
+	ASSERT_EQ(set.numMaxSlots, 2u);
+	ASSERT_EQ(set.otherElements.size(), 2u)           << "was 0: two slots and no partners";
+	EXPECT_EQ(set.getOtherObject(d.v[0]), &zero);
+	EXPECT_EQ(set.appendElement(d.v[1], one), 1);
+	EXPECT_EQ(set.getOtherObject(d.v[1]), &one);
 }
 
 // ---- hcDualSet -----------------------------------------------------------------

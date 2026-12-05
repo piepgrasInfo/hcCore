@@ -1,4 +1,4 @@
-# hcCore: GNU make, g++ with C++20, GoogleTest for the tests.
+# hcCore: GNU make, g++ or clang++ with C++20, GoogleTest for the tests.
 #
 #   make              the tests' binaries
 #   make check        the tests

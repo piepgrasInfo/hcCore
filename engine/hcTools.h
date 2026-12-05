@@ -14,6 +14,12 @@ class hcDate;					/*!< \brief only computationTimeEstimate() names it, and only 
 #define VERBOSITY_LEVEL 0
 #endif
 
+/*!	\brief the floating point type of the percentiles and of toStr(): double, unless the build defines it otherwise
+ * 		   (-DhcFloat=...) - then for hcCore's own sources and for everything built against them alike			*/
+#ifndef hcFloat
+#define hcFloat double
+#endif
+
 /*!	\brief reports a status message to the current sink when its level is within VERBOSITY_LEVEL; with no sink
  * 		   installed that is stdout, as it always was (engine/hcSink.h)									*/
 #define PRINTMSG(level, msg) \
@@ -223,7 +229,7 @@ bool createFolderStructureTo(const std::string &filename);
 /*!	\brief how many fields a separated line has, on strParser()'s reading of it
  * 	\param	input			the line
  * 	\param	divider			every character that separates fields
- * 	\return the number of fields
+ * 	\return the number of fields; 0 for an empty line or an empty divider
  */
 [[nodiscard]] uint numTabEntries(const std::string &input, const std::string &divider);
 

@@ -399,7 +399,8 @@ TEST(hcCSP, Dumps)
 //____the contract after the structural pass______________________________________________
 
 static_assert(!std::is_copy_constructible_v<hcCSP_graph>, "X10: it owns its nodes polymorphically");
-static_assert(!std::is_move_constructible_v<hcCSP_graph>, "a moved-from hcSetStorage crashes when destroyed");
+static_assert(!std::is_move_constructible_v<hcCSP_graph>,
+              "deleted when a moved-from hcSetStorage crashed, and not needed since");
 static_assert(std::is_nothrow_move_constructible_v<hcCSP_assignment>);
 static_assert(!std::is_convertible_v<uint, hcCSP_variableNode>, "explicit");
 static_assert(!std::is_convertible_v<uint, hcCSP_constraintNode>);
@@ -485,6 +486,182 @@ TEST(hcCSP, AnEmptyProblemIsSolved)
 	EXPECT_TRUE(solved);
 	ASSERT_NE(problem.solution, nullptr);
 	EXPECT_EQ(problem.solution->numVariables, 0u);
+}
+
+//____taking nodes out again_______________________________________________________________
+
+TEST(hcCSP, RemovingAConstraintDetachesItFromItsVariables)
+{
+	// removeConstraint() deleted the constraint and left its address with its variables: the next search asked a
+	// deleted node
+	uint p01[] = {0, 1}, p10[] = {1, 0};
+	hcCSP_allowedCombination c01(p01), c10(p10);
+	hcCSP_graph problem;
+	auto *x = new hcCSP_variableNode(1), *y = new hcCSP_variableNode(1);
+	auto *different = new hcCSP_constraintNode(2);
+	different->relation.appendElement(c01);
+	different->relation.appendElement(c10);
+	different->setNeighbor(*x);
+	different->setNeighbor(*y);
+	different->initialize();
+	problem.appendConstraint(*different);
+	problem.appendVariable(*x);
+	problem.appendVariable(*y);
+	bool solved = true;
+	stdoutOf([&] { solved = problem.solve(); });
+	EXPECT_FALSE(solved)						<< "one value each, and they must differ";
+
+	problem.removeConstraint(*different);
+	EXPECT_EQ(problem.constraints.numOccupiedSlots, 0u);
+	EXPECT_EQ(problem.numOccupiedSlots, 2u)		<< "the two variables";
+	ASSERT_EQ(x->numNeighbors(), 0u)			<< "was 1: the address of the deleted constraint";
+	ASSERT_EQ(y->numNeighbors(), 0u);
+	stdoutOf([&] { solved = problem.solve(); });
+	EXPECT_TRUE(solved)							<< "nothing constrains them any more";
+}
+
+TEST(hcCSP, RemovingAVariableRemovesItsConstraints)
+{
+	// removeVariable() deleted the variable and left its constraints holding its address. A constraint without
+	// one of its variables means nothing: they go with it, and their other variables forget them
+	Australia a;
+	stdoutOf([&] { ASSERT_TRUE(a.problem.solve()); });
+	a.problem.removeVariable(*a.var[2]);		// SA, which borders five regions
+	EXPECT_EQ(a.problem.variables.numOccupiedSlots, 6u);
+	ASSERT_EQ(a.problem.constraints.numOccupiedSlots, 4u)	<< "was 9: WA-NT, NT-Q, Q-NSW and V-NSW are left";
+	const std::array<uint, 7> bordersLeft = {1, 2, 0, 2, 2, 1, 0};
+	for (uint r = 0; r < 7; ++r)
+	{
+		if (r == 2)
+			continue;							// SA is deleted
+		EXPECT_EQ(a.var[r]->numNeighbors(), bordersLeft[r])	<< regions[r];
+	}
+
+	bool solved = false;
+	stdoutOf([&] { solved = a.problem.solve(); });
+	ASSERT_TRUE(solved);
+	EXPECT_EQ(a.problem.solution->numVariables, 6u);
+}
+
+TEST(hcCSP, ARemovedVariableLeavesTheWorkingAssignment)
+{
+	// the working assignment listed the deleted variable by address as well. It is taken out; the variables behind
+	// it move up and stay linked, with their state
+	hcCSP_graph problem;
+	const std::array<uint, 4> domain = {2, 3, 4, 1};
+	std::array<hcCSP_variableNode *, 4> v{};
+	for (uint i = 0; i < 4; ++i)
+	{
+		v[i] = new hcCSP_variableNode(domain[i]);
+		problem.appendVariable(*v[i]);
+	}
+	problem.initialize();
+	const hcCSP_assignment &work = problem.assignments[0];
+	ASSERT_TRUE(v[0]->assign(1));
+	ASSERT_TRUE(v[2]->assign(3));
+	v[2]->valuesAvailable[1] = false;
+
+	problem.removeVariable(*v[1]);					// from the middle
+	ASSERT_EQ(work.numVariables, 3u)				<< "was 4";
+	EXPECT_EQ(work.numDomainBools, 7u);
+	EXPECT_EQ(work.variables, (std::vector<hcCSP_variableNode *>{v[0], v[2], v[3]}));
+	EXPECT_EQ(work.offsets, (std::vector<uint>{0, 2, 6}));
+	EXPECT_EQ(work.assignedValues.size(), 3u);
+	EXPECT_EQ(v[0]->assigned, work.assigned.get());
+	EXPECT_EQ(v[2]->assigned, work.assigned.get() + 1);
+	EXPECT_EQ(v[2]->assignedValue, work.assignedValues.data() + 1);
+	EXPECT_EQ(v[2]->valuesAvailable, work.domains.get() + 2);
+	EXPECT_EQ(v[3]->assigned, work.assigned.get() + 2);
+	EXPECT_EQ(v[3]->valuesAvailable, work.domains.get() + 6);
+	EXPECT_TRUE(*v[0]->assigned);
+	EXPECT_EQ(*v[0]->assignedValue, 1u);
+	EXPECT_TRUE(*v[2]->assigned);
+	EXPECT_EQ(*v[2]->assignedValue, 3u);
+	EXPECT_FALSE(*v[3]->assigned);
+	for (uint y = 0; y < 4; ++y)
+		EXPECT_EQ(v[2]->valuesAvailable[y], y != 1)	<< y;
+	EXPECT_TRUE(v[0]->valuesAvailable[0] && v[0]->valuesAvailable[1] && v[3]->valuesAvailable[0]);
+
+	problem.removeVariable(*v[0]);					// the first
+	ASSERT_EQ(work.numVariables, 2u);
+	EXPECT_EQ(work.offsets, (std::vector<uint>{0, 4}));
+	EXPECT_EQ(v[2]->assignedValue, work.assignedValues.data());
+	EXPECT_EQ(v[2]->valuesAvailable, work.domains.get());
+	EXPECT_TRUE(*v[2]->assigned);
+	EXPECT_EQ(*v[2]->assignedValue, 3u);
+	EXPECT_FALSE(v[2]->valuesAvailable[1]);
+	EXPECT_FALSE(*v[3]->assigned);
+
+	problem.removeVariable(*v[3]);					// the last
+	ASSERT_EQ(work.numVariables, 1u);
+	EXPECT_EQ(work.numDomainBools, 4u);
+	EXPECT_TRUE(work.isComplete());
+
+	problem.removeVariable(*v[2]);					// the only one
+	EXPECT_EQ(work.numVariables, 0u);
+	EXPECT_EQ(work.numDomainBools, 0u);
+	EXPECT_TRUE(work.variables.empty());
+}
+
+TEST(hcCSP, RemovalsReachWhatIsConnectedFromOneSideOnly)
+{
+	// setNeighbor(other, false) and removeNeighbor() leave addresses that only one of the two nodes knows of
+	hcCSP_graph problem;
+	auto *x = new hcCSP_variableNode(2), *y = new hcCSP_variableNode(2);
+	auto *ofX = new hcCSP_constraintNode(1), *wasOfX = new hcCSP_constraintNode(1);
+	auto *toldY = new hcCSP_constraintNode(1);
+	ofX->setNeighbor(*x, false);					// x is not told
+	ofX->initialize();
+	wasOfX->setNeighbor(*x);
+	wasOfX->initialize();
+	wasOfX->removeNeighbor(*x);						// what initialize() took stays
+	y->hcGraphNode_NdirNweight::setNeighbor(*toldY, false);	// the constraint is not told
+	for (auto *c : {ofX, wasOfX, toldY})
+		problem.appendConstraint(*c);
+	problem.appendVariable(*x);
+	problem.appendVariable(*y);
+	ASSERT_EQ(x->numNeighbors(), 0u);
+	ASSERT_EQ(wasOfX->variables[0], x);
+	ASSERT_EQ(toldY->numNeighbors(), 0u);
+
+	problem.removeConstraint(*toldY);
+	EXPECT_EQ(y->numNeighbors(), 0u)				<< "was 1: the address of the deleted constraint";
+
+	problem.removeVariable(*x);
+	EXPECT_EQ(problem.constraints.numOccupiedSlots, 0u)	<< "was 2: both held the address of the deleted variable";
+	EXPECT_EQ(problem.numOccupiedSlots, 1u)				<< "y";
+}
+
+TEST(hcCSP, ARemovedVariableForgetsANeighbourThatIsNoConstraint)
+{
+	// the base's setNeighbor() takes any node, so a variable can have a variable as its neighbour. removeVariable()
+	// left the deleted variable's address with it; such a node and the variable only forget each other
+	hcCSP_graph problem;
+	auto *x = new hcCSP_variableNode(2), *other = new hcCSP_variableNode(3), *oneSided = new hcCSP_variableNode(2);
+	auto *ofX = new hcCSP_constraintNode(1);
+	ofX->setNeighbor(*x);
+	ofX->initialize();
+	x->hcGraphNode_NdirNweight::setNeighbor(*other);	// a variable as a variable's neighbour
+	oneSided->hcGraphNode_NdirNweight::setNeighbor(*x, false);	// from oneSided's side only: x does not know it
+	problem.appendConstraint(*ofX);
+	problem.appendVariable(*x);
+	problem.appendVariable(*other);
+	problem.appendVariable(*oneSided);
+	problem.initialize();
+	ASSERT_TRUE(other->assign(2));
+	ASSERT_EQ(x->numNeighbors(), 2u);
+	ASSERT_EQ(other->numNeighbors(), 1u);
+	ASSERT_EQ(oneSided->numNeighbors(), 1u);
+
+	problem.removeVariable(*x);
+	EXPECT_EQ(other->numNeighbors(), 0u)			<< "was 1: the address of the deleted variable";
+	EXPECT_EQ(oneSided->numNeighbors(), 0u)			<< "was 1 as well";
+	EXPECT_EQ(other->initialDomain, 3u);
+	EXPECT_EQ(other->numValuesInDomain, 3u);
+	EXPECT_TRUE(*other->assigned)					<< "its state is as it was";
+	EXPECT_EQ(*other->assignedValue, 2u);
+	EXPECT_EQ(problem.constraints.numOccupiedSlots, 0u)	<< "the variable's constraint went first";
+	EXPECT_EQ(problem.numOccupiedSlots, 2u);
 }
 
 //____the documented contract______________________________________________________________

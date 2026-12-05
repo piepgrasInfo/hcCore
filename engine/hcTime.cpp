@@ -3,6 +3,7 @@
 #include "engine/hcTools.h"
 
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -11,12 +12,6 @@
 #include <regex>
 #include <sstream>
 
-#include "boost/date_time/posix_time/posix_time.hpp"
-#include "boost/format.hpp"
-
-using namespace boost;
-using namespace boost::gregorian;
-using namespace boost::posix_time;
 using namespace std;
 
 constexpr std::array<long int, 27> leapSeconds = { -867931157, -852033556, -820497555, -788961554, -757425553, -725803152,
@@ -485,10 +480,10 @@ bool hcDate::validateLeapSecond()
 
 void hcDate::setFromSystemTime()
 {
-    const ptime Jan1st1970(date(1970, 1, 1));
-   	const ptime Now = microsec_clock::universal_time();
-   	const time_duration diff = Now - Jan1st1970;
-   	setFromUnix(diff.total_seconds() * facSec + diff.fractional_seconds() * 1000);
+	// microseconds, as the clock this replaces counted them
+	const auto sinceEpoch = std::chrono::duration_cast<std::chrono::microseconds>(
+			std::chrono::system_clock::now().time_since_epoch());
+	setFromUnix(static_cast<int128>(sinceEpoch.count()) * 1000);
 
 }
 
@@ -734,7 +729,9 @@ string hcDate::getTOD() const
 {
 	hcDate date = *this;
 	date.convert2(HC_UTC);
-	return(boost::str(boost::format("%02i:%02i:%02i") % date.hour % date.minute % date.second));
+	std::array<char, 16> text{};
+	std::snprintf(text.data(), text.size(), "%02u:%02u:%02u", date.hour, date.minute, date.second);
+	return text.data();
 }
 
 void hcDate::setFromInternalTT()
@@ -896,14 +893,20 @@ string hcDate::toString() const
 	//cout << "date: " << date.year << "-" << date.month << "-" << date.dom << "\n";
 	date.convert2(HC_UTC);
 	//cout << "date: " << date.year << "-" << date.month << "-" << date.dom << "\n";
-	return(boost::str(boost::format("%04i-%02i-%02iT%02i%02i%02iZ") % date.year % (date.month+1) % (date.dom+1) % date.hour % date.minute % date.second));
+	std::array<char, 48> text{};
+	std::snprintf(text.data(), text.size(), "%04ld-%02u-%02uT%02u%02u%02uZ",
+			date.year, date.month+1, date.dom+1, date.hour, date.minute, date.second);
+	return text.data();
 }
 
 string hcDate::toSpiceString() const
 {
 	hcDate date = *this;
 	date.convert2(HC_UTC);
-	return(boost::str(boost::format("%04i-%02i-%02iT%02i:%02i:%02i") % date.year % (date.month+1) % (date.dom+1) % date.hour % date.minute % date.second));
+	std::array<char, 48> text{};
+	std::snprintf(text.data(), text.size(), "%04ld-%02u-%02uT%02u:%02u:%02u",
+			date.year, date.month+1, date.dom+1, date.hour, date.minute, date.second);
+	return text.data();
 }
 
 /*	The on-disk format is 24 bytes in the host's own byte order: absoluteTime as 16 bytes of

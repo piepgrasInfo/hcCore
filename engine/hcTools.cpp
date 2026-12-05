@@ -290,6 +290,9 @@ string strParser_singleDiv(const string &input, const string &divider, uint numE
 
 uint numTabEntries(const string &input, const string &divider)
 {
+	if(input.empty() || divider.empty())
+		return 0;				// strParser() answers "" for these, never the "\n" the loop waits for
+
 	uint i=0;
 	while(true)
 	{
@@ -395,9 +398,9 @@ uint getInt(unsigned char *array, uint cond)
 uint getIntLE(unsigned char *array)
 {
     uint temp = array[0];
-    temp += 0x00000100 * array[1];
-    temp += 0x00010000 * array[2];
-    temp += 0x01000000 * array[3];
+    temp += 0x00000100u * array[1];
+    temp += 0x00010000u * array[2];
+    temp += 0x01000000u * array[3];				// unsigned: 0x01000000 * 0x80 overflows an int
     //printf("-------------------------------DEBUG:\n");
     //printf("%x %x %x %x\nreturn:%x---------------------------------------\n",array[0], array[1], array[2], array[3], temp);
     return(temp);
@@ -407,8 +410,8 @@ uint getIntLE(unsigned char *array)
 uint getInt(unsigned char *array)
 {
     uint temp = array[3];
-    temp += 0x00000100 * array[2];
-    temp += 0x00010000 * array[1];
-    temp += 0x01000000 * array[0];
+    temp += 0x00000100u * array[2];
+    temp += 0x00010000u * array[1];
+    temp += 0x01000000u * array[0];
     return(temp);
 }

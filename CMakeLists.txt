@@ -7,7 +7,9 @@
 # ("engine/hcTools.h"), as with the Makefile's -I.
 
 cmake_minimum_required(VERSION 3.28)
-project(hcCore VERSION 1.2.0 LANGUAGES CXX)
+project(hcCore VERSION 1.2.1 LANGUAGES CXX)
+# hcCore has no C++ modules: without the scan for them a clang that lacks clang-scan-deps builds it too
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 option(HCCORE_TESTS "build hcCore's tests and register them with ctest" ON)
 

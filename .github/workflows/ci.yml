@@ -1,0 +1,65 @@
+# Builds and tests every push to main and every pull request.
+#
+# The steps are those of README.md, "Building and testing": the Makefile's tests, the same tests
+# under AddressSanitizer and UndefinedBehaviorSanitizer, and the CMake build with one ctest per
+# GoogleTest case - each with g++ and with clang++.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.cxx }}
+    # Pinned: ubuntu-latest moves to the next LTS on GitHub's schedule, and with it the compilers,
+    # CMake and GoogleTest this build is known to pass with.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+    env:
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # libclang-rt-18-dev is clang's sanitizer runtime. It is only a recommended package (of
+      # libclang-common-18-dev), so it is named here.
+      - name: Install the toolchain and GoogleTest
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ clang libclang-rt-18-dev make pkg-config cmake ninja-build \
+            libgtest-dev
+
+      - name: Versions
+        run: |
+          "$CXX" --version
+          make --version | head -n 1
+          cmake --version | head -n 1
+          ninja --version
+          pkg-config --modversion gtest
+
+      - name: make check
+        run: make -j"$(nproc)" check
+
+      - name: make check-asan
+        run: make -j"$(nproc)" check-asan
+
+      - name: CMake - configure, build, ctest
+        run: |
+          cmake -S . -B build -G Ninja
+          cmake --build build
+          ctest --test-dir build --output-on-failure -j"$(nproc)"

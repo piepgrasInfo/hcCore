@@ -3,6 +3,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "engine/hcTools.h"
@@ -78,7 +79,7 @@ public:
     /*!	\brief takes over another set's slot array
      * 	\param	other			the set to move from, left empty
      */
-    hcSet(hcSet<T> &&other) noexcept = default;
+    hcSet(hcSet<T> &&other) noexcept;
 
     /*!	\brief copies the slots, sharing the pointees
      * 	\param	other			the set to copy
@@ -90,7 +91,7 @@ public:
      * 	\param	other			the set to move from, left empty
      * 	\return this set
      */
-    hcSet<T> &operator=(hcSet<T> &&other) noexcept = default;
+    hcSet<T> &operator=(hcSet<T> &&other) noexcept;
 
     virtual ~hcSet() = default;
     	/*!< \brief destroys nothing it holds														*/
@@ -178,6 +179,40 @@ template <class T>
 hcSet<T>::hcSet(uint numSlots)
 {
     init(numSlots);
+}
+
+// the counters go with the slots: a defaulted move took the vectors and copied the counters, so the moved-from set
+// went on claiming its slots - and hcSetStorage's destructor walked an empty slot array
+template <class T>
+hcSet<T>::hcSet(hcSet<T> &&other) noexcept :
+    numMaxSlots(std::exchange(other.numMaxSlots, 0)),
+    numOccupiedSlots(std::exchange(other.numOccupiedSlots, 0)),
+    numFreeSlots(std::exchange(other.numFreeSlots, 0)),
+    firstFreeSlot(std::exchange(other.firstFreeSlot, 0)),
+    lastOccSlot(std::exchange(other.lastOccSlot, 0)),
+    elements(std::move(other.elements)),
+    occupied(std::move(other.occupied))
+{
+    other.elements.clear();						// moved from: valid, unspecified - empty, as its counters say
+    other.occupied.clear();
+}
+
+template <class T>
+hcSet<T> &hcSet<T>::operator=(hcSet<T> &&other) noexcept
+{
+    if(this == &other)
+        return *this;
+
+    numMaxSlots			= std::exchange(other.numMaxSlots, 0);
+    numOccupiedSlots	= std::exchange(other.numOccupiedSlots, 0);
+    numFreeSlots		= std::exchange(other.numFreeSlots, 0);
+    firstFreeSlot		= std::exchange(other.firstFreeSlot, 0);
+    lastOccSlot			= std::exchange(other.lastOccSlot, 0);
+    elements			= std::move(other.elements);
+    occupied			= std::move(other.occupied);
+    other.elements.clear();
+    other.occupied.clear();
+    return *this;
 }
 
 template <class T>
@@ -426,7 +461,7 @@ public:
      * 	\param	other			the set to move from, left empty
      * 	\return this set
      */
-    hcSetStorage<T> &operator=(hcSetStorage<T> &&other) noexcept = default;
+    hcSetStorage<T> &operator=(hcSetStorage<T> &&other) noexcept;
 
     /*!	\brief takes an element out and destroys it
      * 	\param	object			the element to remove, found by address
@@ -475,6 +510,17 @@ hcSetStorage<T> &hcSetStorage<T>::operator=(const hcSetStorage<T> &other)
     this->firstFreeSlot		= other.firstFreeSlot;
     this->lastOccSlot		= other.lastOccSlot;
 
+    return *this;
+}
+
+template <class T>
+hcSetStorage<T> &hcSetStorage<T>::operator=(hcSetStorage<T> &&other) noexcept
+{
+    if(this == &other)
+        return *this;
+
+    this->clear();									// what it owned goes first: a defaulted move leaked it
+    hcSet<T>::operator=(static_cast<hcSet<T> &&>(other));
     return *this;
 }
 
@@ -537,7 +583,7 @@ public:
      * 	\param	other			the set to move from, left empty
      * 	\return this set
      */
-    hcDualSet<T1, T2> &operator=(hcDualSet<T1, T2> &&other) noexcept = default;
+    hcDualSet<T1, T2> &operator=(hcDualSet<T1, T2> &&other) noexcept;
 
     ~hcDualSet() override = default;
     	/*!< \brief owns neither side of any pair													*/
@@ -582,6 +628,20 @@ template <class T1, class T2>
 hcDualSet<T1, T2>::hcDualSet(uint numSlots) : hcSet<T1>(numSlots)
 {
     otherElements.assign(numSlots, nullptr);
+}
+
+// a set moved onto itself stays as it is: the base returns early then, and a defaulted assignment went on to move the
+// partners onto themselves, which left the slots without them
+template <class T1, class T2>
+hcDualSet<T1, T2> &hcDualSet<T1, T2>::operator=(hcDualSet<T1, T2> &&other) noexcept
+{
+    if(this == &other)
+        return *this;
+
+    hcSet<T1>::operator=(static_cast<hcSet<T1> &&>(other));
+    otherElements = std::move(other.otherElements);
+    other.otherElements.clear();
+    return *this;
 }
 
 template <class T1, class T2>

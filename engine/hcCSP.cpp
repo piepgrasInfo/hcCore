@@ -571,6 +571,87 @@ void hcCSP_constraintNode::dump() const{
 //------------------------------------------------------------------------------------------------------------
 //------------------------------------------------------------------------------------------------------------
 
+namespace {
+
+/*!	\brief takes a neighbour out of a node's set, as often as it is there: an hcSet can hold an address twice
+ * 	\param	node		the node whose set it is
+ * 	\param	neighbour	the node it forgets
+ */
+void forget(hcGraphNode_NdirNweight &node, hcGraphNode_NdirNweight &neighbour)
+{
+    while(node.removeElement(neighbour) >= 0)
+    {}
+}
+
+/*!	\brief whether a constraint holds a variable's address: as a neighbour, or in what initialize() took
+ * 	\param	constraint	the constraint
+ * 	\param	variable	the variable
+ * 	\return true if it does
+ */
+bool holds(const hcCSP_constraintNode &constraint, const hcCSP_variableNode &variable)
+{
+    return constraint.hasElement(variable)
+        || std::find(constraint.variables.begin(), constraint.variables.end(), &variable) != constraint.variables.end();
+}
+
+/*!	\brief a constraint and a variable forget each other, and the constraint is as before its initialize()
+ * 	\param	constraint	the constraint: \c initialized false and \c variables null afterwards
+ * 	\param	variable	the variable
+ */
+void detach(hcCSP_constraintNode &constraint, hcCSP_variableNode &variable)
+{
+    forget(constraint, variable);
+    forget(variable, constraint);
+    constraint.variables.assign(constraint.arity, nullptr);
+    constraint.initialized = false;
+}
+
+/*!	\brief takes a variable out of an assignment: its flag, its value and its slice of the domains. The variables
+ * 		   behind it move up; those linked to the assignment are linked to their new places
+ * 	\param	assignment	the assignment; nothing happens when it does not list the variable
+ * 	\param	variable	the variable
+ */
+void takeOut(hcCSP_assignment &assignment, const hcCSP_variableNode &variable)
+{
+    for(uint k=0;k<assignment.numVariables;)
+    {
+        if(assignment.variables[k] != &variable)
+        {
+            ++k;
+            continue;
+        }
+
+        const uint n        = assignment.numVariables;
+        const uint begin    = assignment.offsets[k];
+        const uint end      = k+1 < n ? assignment.offsets[k+1] : assignment.numDomainBools;
+        const uint width    = end - begin;
+
+        for(uint i=k+1;i<n;++i)
+        {
+            hcCSP_variableNode &later = *assignment.variables[i];
+            if(later.valuesAvailable == assignment.domains.get() + assignment.offsets[i])
+                later.valuesAvailable -= width;
+            if(later.assigned == assignment.assigned.get() + i)
+                --later.assigned;
+            if(later.assignedValue == assignment.assignedValues.data() + i)
+                --later.assignedValue;
+        }
+
+        std::copy(assignment.domains.get() + end, assignment.domains.get() + assignment.numDomainBools,
+                  assignment.domains.get() + begin);
+        std::copy(assignment.assigned.get() + k + 1, assignment.assigned.get() + n, assignment.assigned.get() + k);
+        assignment.variables.erase(assignment.variables.begin() + k);           // erasing does not reallocate
+        assignment.assignedValues.erase(assignment.assignedValues.begin() + k);
+        assignment.offsets.erase(assignment.offsets.begin() + k);
+        for(uint i=k;i<n-1;++i)
+            assignment.offsets[i] -= width;
+        assignment.numDomainBools -= width;
+        assignment.numVariables = n - 1;
+    }
+}
+
+}	// namespace
+
 hcCSP_graph::hcCSP_graph()
 {
     name = "noName_hcCSP_graph";
@@ -586,6 +667,15 @@ void hcCSP_graph::appendConstraint(hcCSP_constraintNode &constraint){
 
 void hcCSP_graph::removeConstraint(hcCSP_constraintNode &constraint){
 
+    // its variables hold it by address: they forget it before it is deleted
+    while(constraint.numNeighbors() > 0)
+        constraint.removeNeighbor(constraint[constraint.lastOccSlot]);
+
+    // so does a variable of the problem that was connected from its own side only
+    for(uint i=0;i<variables.numMaxSlots && i<=variables.lastOccSlot;++i)
+        if(variables.occupied[i])
+            forget(variables[i], constraint);
+
     constraints.removeElement(constraint);
     removeElement(constraint);
 }
@@ -596,10 +686,44 @@ void hcCSP_graph::appendVariable(hcCSP_variableNode &variable){
     variables.appendElement(variable);
 }
 
-void hcCSP_graph::removeVariable(hcCSP_variableNode &variabel){
+void hcCSP_graph::removeVariable(hcCSP_variableNode &variable){
 
-    variables.removeElement(variabel);
-    removeElement(variabel);
+    // a constraint without one of its variables means nothing, and holds the variable by address: they go first. One
+    // that is not this problem's cannot be deleted here: it stays, without any of its variables and as before its
+    // initialize()
+    while(variable.numNeighbors() > 0)
+    {
+        hcGraphNode_NdirNweight &neighbour = variable[variable.lastOccSlot];
+        if(auto *constraint = dynamic_cast<hcCSP_constraintNode *>(&neighbour))
+        {
+            detach(*constraint, variable);
+            removeConstraint(*constraint);
+        }
+        else                                // the base's setNeighbor() takes any node: the two forget each other
+        {
+            forget(neighbour, variable);
+            forget(variable, neighbour);
+        }
+    }
+
+    // so does a constraint of the problem that the variable does not know: connected from the constraint's side
+    // only, or disconnected since its initialize()
+    for(uint i=0;i<constraints.numMaxSlots && i<=constraints.lastOccSlot;++i)
+        if(constraints.occupied[i] && holds(constraints[i], variable))
+            removeConstraint(constraints[i]);
+
+    // a variable of the problem that holds it as a neighbour from its own side only forgets it
+    for(uint i=0;i<variables.numMaxSlots && i<=variables.lastOccSlot;++i)
+        if(variables.occupied[i])
+            forget(variables[i], variable);
+
+    // the working assignment lists the variable by address as well: it is taken out
+    for(uint i=0;i<assignments.numMaxSlots && i<=assignments.lastOccSlot;++i)
+        if(assignments.occupied[i])
+            takeOut(assignments[i], variable);
+
+    variables.removeElement(variable);
+    removeElement(variable);
 }
 
 bool hcCSP_graph::enforceArcConsistency(){
@@ -955,6 +1079,15 @@ void searcher::run()
 hcCSP_searchResult hcCSP_graph::solve(const hcCSP_searchOptions &options){
 
     initialize();
+
+    for(uint i=0;i<=constraints.lastOccSlot;++i)
+        if(constraints.occupied[i] && !constraints[i].initialized)
+        {
+            PRINTERR("constraint " + constraints[i].name
+                     + " is not initialised: call its initialize() once its variables are connected");
+            return hcCSP_searchResult{};
+        }
+
     searcher search(*this, options);
     search.run();
     return search.result;

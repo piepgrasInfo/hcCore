@@ -15,10 +15,12 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <locale>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -267,6 +269,22 @@ TEST(hcDate, NowReadsTheSystemClock)
 	EXPECT_TRUE(n > hcDate());          // via operator<=>
 }
 
+TEST(hcDate, NowAgreesWithTheSystemClock)
+{
+	// now() counts microseconds of Unix time; std::chrono::system_clock is the clock it reads
+	const auto microseconds = [](std::chrono::system_clock::time_point t) {
+		const auto sinceEpoch = std::chrono::duration_cast<std::chrono::microseconds>(t.time_since_epoch());
+		return static_cast<long long>(sinceEpoch.count());
+	};
+	const auto before = std::chrono::system_clock::now();
+	const hcDate n = hcDate::now();
+	const auto after = std::chrono::system_clock::now();
+	const auto read = static_cast<long long>(n.getUnixTime() / 1000);	// nanoseconds to microseconds
+	EXPECT_GE(read, microseconds(before));
+	EXPECT_LE(read, microseconds(after));
+	EXPECT_EQ(n.nanosec, 0u)            << "microseconds, no finer";
+}
+
 TEST(hcDate, SetSubSecondSetsTheNanosecondPart)
 {
 	hcDate d(1998, 11, 30, 23, 59, 60, HC_UTC);             // a leap second, sub-second parts zero
@@ -390,6 +408,27 @@ TEST(hcDate, ToStringRoundTrip)
 	EXPECT_TRUE(hcDate(a.toSpiceString()) == a);
 	EXPECT_TRUE(std::regex_match(a.toString(), std::regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z")));
 	EXPECT_EQ(a.getTOD().size(), 8u);                        // "HH:MM:SS"
+}
+
+// a locale that groups digits by three, as de_DE.UTF-8 does - made here, so that the test needs none installed
+struct GroupedDigits : std::numpunct<char>
+{
+	char do_thousands_sep() const override { return '.'; }
+	std::string do_grouping() const override { return "\3"; }
+};
+
+TEST(hcDate, TimestampsDoNotFollowTheGlobalLocale)
+{
+	// the three strings were formatted through the global C++ locale: where it groups digits the year came out as
+	// "2.026", and the timestamp did not parse back
+	const hcDate a(2026, 11, 2, 10, 20, 30, HC_UTC);
+	const std::locale before = std::locale::global(std::locale(std::locale::classic(), new GroupedDigits));
+	const std::string stamp = a.toString(), spice = a.toSpiceString(), tod = a.getTOD();
+	std::locale::global(before);
+	EXPECT_EQ(stamp, "2026-12-03T102030Z")                    << "was 2.026-12-03T102030Z";
+	EXPECT_EQ(spice, "2026-12-03T10:20:30");
+	EXPECT_EQ(tod, "10:20:30");
+	EXPECT_TRUE(hcDate(stamp) == a)                           << "and so it parses back";
 }
 
 // ---- arithmetic and comparison -------------------------------------------------------

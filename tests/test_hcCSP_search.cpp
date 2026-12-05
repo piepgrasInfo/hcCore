@@ -1,4 +1,4 @@
-// The search of hcCSP v1.2.0 (Dienstplan 02 §10.2): the opt-ins of hcCSP_searchOptions — minimum remaining values with
+// The search of hcCSP v1.2.0: the opt-ins of hcCSP_searchOptions — minimum remaining values with
 // the degree tie-break, value ordering, forward checking, intensional and unary constraints, branch and bound with a
 // lower bound, node and time limits, the callbacks — and the trail that undoes them. The plain search's behaviour is
 // test_hcCSP.cpp's, unchanged; here the defaults are shown to be that search.
@@ -470,4 +470,57 @@ TEST(hcCSPSearch, RemovedValuesAreToldAndRestored)
 	(void)p.problem.solve(o);
 	EXPECT_GT(removed, 0);
 	EXPECT_EQ(balance, 0)	<< "every removal undone";
+}
+
+TEST(hcCSPSearch, AnUninitialisedConstraintIsRefused)
+{
+	// X, Y ∈ {0} that must differ: no solution. The constraint's initialize() was forgotten; forward checking took it
+	// for a constraint without variables and "found" X = Y = 0
+	hcCSP_graph g;
+	auto *x = new hcCSP_variableNode(1);
+	auto *y = new hcCSP_variableNode(1);
+	auto *c = new allDifferent(2);
+	c->setName("forgotten");
+	c->setNeighbor(*x);
+	c->setNeighbor(*y);
+	g.appendConstraint(*c);
+	g.appendVariable(*x);
+	g.appendVariable(*y);
+	hcCSP_searchOptions o;
+	o.forwardChecking = true;
+	testing::internal::CaptureStderr();
+	hcCSP_searchResult r = g.solve(o);
+	const std::string err = testing::internal::GetCapturedStderr();
+	EXPECT_FALSE(r.found)	<< "was true";
+	EXPECT_FALSE(r.complete);
+	EXPECT_EQ(r.nodes, 0u)	<< "nothing is searched";
+	EXPECT_EQ(g.solution, nullptr);
+	EXPECT_NE(err.find("forgotten"), std::string::npos)	<< "the constraint is named";
+
+	c->initialize();
+	r = g.solve(o);
+	EXPECT_FALSE(r.found);
+	EXPECT_TRUE(r.complete)	<< "initialised, it is searched";
+}
+
+TEST(hcCSPSearch, ThePlainSearchRefusesAnUninitialisedConstraintToo)
+{
+	// it asked the constraint for its variables' values and followed a null pointer
+	hcCSP_graph g;
+	auto *x = new hcCSP_variableNode(2);
+	auto *y = new hcCSP_variableNode(2);
+	auto *c = new allDifferent(2);
+	c->setNeighbor(*x);
+	c->setNeighbor(*y);
+	g.appendConstraint(*c);
+	g.appendVariable(*x);
+	g.appendVariable(*y);
+	testing::internal::CaptureStderr();
+	const bool solved = g.solve();
+	const std::string err = testing::internal::GetCapturedStderr();
+	EXPECT_FALSE(solved);
+	EXPECT_NE(err.find("is not initialised"), std::string::npos);
+
+	c->initialize();
+	EXPECT_TRUE(g.solve());
 }
