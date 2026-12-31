@@ -1,4 +1,4 @@
-# hcCore: GNU make, g++ or clang++ with C++20, GoogleTest for the tests.
+# hcCore: GNU make, g++ or clang++ with C++23, GoogleTest for the tests.
 #
 #   make              the tests' binaries
 #   make check        the tests
@@ -10,7 +10,7 @@ CORE        := .
 include $(CORE)/hcCore.mk
 
 CXX         ?= g++
-CXXFLAGS    := -std=c++20 -O0 -g -Wall -Wextra -Wpedantic $(CORE_DEFINES) -I. $(if $(filter .,$(CORE)),,-I$(CORE)) \
+CXXFLAGS    := -std=c++23 -O0 -g -Wall -Wextra -Wpedantic $(CORE_DEFINES) -I. $(if $(filter .,$(CORE)),,-I$(CORE)) \
                $(shell pkg-config --cflags gtest 2>/dev/null)
 SAN_FLAGS   := -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined
 GTEST_LIBS  := $(shell pkg-config --libs gtest_main gtest 2>/dev/null || echo -lgtest_main -lgtest) -lpthread

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <charconv>
 #include <cstdio>
 #include <cstring>
@@ -240,7 +241,7 @@ string strParser(const string &input, const string &divider, uint numEntry)
 
 		const string retval = input.substr(posi, pos - posi);
 
-		while(pos < len && divider.find(input[pos]) != string::npos)	// a run of dividers is one separator
+		while(pos < len && divider.contains(input[pos]))			// a run of dividers is one separator
 			++pos;
 		posi = pos;
 
@@ -284,7 +285,7 @@ string strParser_singleDiv(const string &input, const string &divider, uint numE
 	}
 
 	// a divider in last position means one more, blank, field
-	const bool endsWithDivider = divider.find(input[len - 1]) != string::npos;
+	const bool endsWithDivider = divider.contains(input[len - 1]);
 	return endsWithDivider && count == numEntry ? " " : "";
 }
 
@@ -381,11 +382,7 @@ bool isBitSet(uint i, uint k)
 // byte order: kept on request, called nowhere (negotiator, round one)
 uint changeEndian(uint in)
 {
-    uint temp =  (in & 0xFF000000)>>24;
-    temp += 0x00000100 * (in & 0x00FF0000)>>16;
-    temp += 0x00010000 * (in & 0x0000FF00)>>8;
-    temp += 0x01000000 * (in & 0x000000FF);
-    return temp;
+    return std::byteswap(in);
 }
 
 uint getInt(unsigned char *array, uint cond)

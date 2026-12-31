@@ -7,7 +7,7 @@
 # ("engine/hcTools.h"), as with the Makefile's -I.
 
 cmake_minimum_required(VERSION 3.28)
-project(hcCore VERSION 1.2.1 LANGUAGES CXX)
+project(hcCore VERSION 1.3.0 LANGUAGES CXX)
 # hcCore has no C++ modules: without the scan for them a clang that lacks clang-scan-deps builds it too
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
@@ -21,7 +21,7 @@ add_library(hcCore STATIC
 	engine/hcSink.cpp
 )
 target_include_directories(hcCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_features(hcCore PUBLIC cxx_std_20)
+target_compile_features(hcCore PUBLIC cxx_std_23)
 target_compile_definitions(hcCore PUBLIC hcFloat=double)
 target_compile_options(hcCore PRIVATE -Wall -Wextra -Wpedantic)
 set_target_properties(hcCore PROPERTIES CXX_EXTENSIONS OFF)

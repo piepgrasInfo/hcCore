@@ -3,6 +3,21 @@
 hcCore's version is the `VERSION` of `project(hcCore VERSION ...)` in `CMakeLists.txt` and the release tag
 `vX.Y.Z` that carries it. Nothing in the sources reads it; a project that holds hcCore takes a tag.
 
+## 1.3.0 - C++23 (2026-12-20)
+
+hcCore is compiled as C++23. No signature changes; of the library's sources only `engine/hcTools.cpp` changes, and
+the headers are those of 1.2.1.
+
+- **The language standard is C++23**: the Makefile compiles with `-std=c++23`, and the CMake target `hcCore`
+  carries `cxx_std_23`, so a project that links it is compiled as C++23 or later. **A project that builds hcCore's
+  sources with its own Makefile (`hcCore.mk`) compiles them with `-std=c++23` or later**: as C++20,
+  `engine/hcTools.cpp` no longer compiles. The headers still compile as C++20.
+- `changeEndian()` is `std::byteswap()`, and `strParser()` and `strParser_singleDiv()` ask
+  `std::string::contains()` whether a character is a divider; what they return is unchanged.
+- The README's requirements: GCC 13 or Clang 18 or newer, the versions the workflow builds with on Ubuntu 24.04.
+- Tested with GCC 13.4 and 15.2 and with Clang 18.1 (with the standard libraries of GCC 13 and 14): `make check`,
+  `make check-asan` and the CMake build with ctest. `make check`: 10 binaries, 191 tests.
+
 ## 1.2.1 - the public repository (2026-12-05)
 
 What someone finds who comes to <https://github.com/piepgrasInfo/hcCore>, and the defects that were found on the way

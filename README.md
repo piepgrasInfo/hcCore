@@ -6,7 +6,7 @@ The small base [hyperpac](https://github.com/piepgrasInfo/hyperpac) and other pr
 numerical constants (`engine/hcConstants.h`), string, file and console helpers (`engine/hcTools.h`), dates and times
 with leap seconds (`hcDate`, `engine/hcTime.h`), two containers (`engine/hcSortedList.h`, `engine/hcSet.h`), a plain
 graph and a weighted, directed one (`engine/math/hcGraph.h`), a constraint satisfaction solver on the plain one
-(`engine/hcCSP.h`), and the logging sink the `PRINTMSG`/`PRINTERR` macros write through (`engine/hcSink.h`). C++20,
+(`engine/hcCSP.h`), and the logging sink the `PRINTMSG`/`PRINTERR` macros write through (`engine/hcSink.h`). C++23,
 the standard library only.
 
 **Messages go through a sink.** With nothing installed they reach stdout and stderr exactly as before; a program that
@@ -29,9 +29,10 @@ unchanged, with `-I` pointing at it.
 
 ## Requirements
 
-A 64-bit GCC or Clang with C++20, on Linux - tested with GCC 13.3 and 16.2 and with Clang 18.1 and 23.1;
-`engine/hcTime.h` uses `__int128`, so MSVC is not supported. For the tests GoogleTest (the CMake build asks for 1.14
-or newer) and, optionally, `pkg-config`; for the CMake build CMake 3.28 or newer, and Ninja for the line shown below.
+A 64-bit GCC (13 or newer) or Clang (18 or newer) with C++23, on Linux - tested with GCC 13.4 and 15.2 and with
+Clang 18.1; `engine/hcTime.h` uses `__int128`, so MSVC is not supported. For the tests GoogleTest (the CMake build
+asks for 1.14 or newer) and, optionally, `pkg-config`; for the CMake build CMake 3.28 or newer, and Ninja for the line
+shown below.
 
 ```sh
 sudo apt install g++ make pkg-config cmake ninja-build libgtest-dev   # Debian 13, Ubuntu 24.04
@@ -52,8 +53,9 @@ git subtree pull --prefix=extern/hcCore https://github.com/piepgrasInfo/hcCore.g
 ```
 
 and its Makefile says `CORE := extern/hcCore`, `include $(CORE)/hcCore.mk`, adds `$(CORE_DEFINES)`, `-I$(CORE)`
-and builds `$(CORE_SRCS)` with its own sources. With CMake, `add_subdirectory(extern/hcCore)` and link the static
-library `hcCore` (it carries the include path, C++20 and `hcFloat=double`); `HCCORE_TESTS=OFF` leaves the tests out.
+and builds `$(CORE_SRCS)` with its own sources, as C++23 (`-std=c++23`) or later. With CMake,
+`add_subdirectory(extern/hcCore)` and link the static library `hcCore` (it carries the include path, C++23 and
+`hcFloat=double`); `HCCORE_TESTS=OFF` leaves the tests out.
 Without a subtree, CMake's `FetchContent` fetches a release tag from `v1.1.0` on (`v1.0.0` has no `CMakeLists.txt`):
 
 ```cmake
